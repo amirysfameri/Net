@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/Vazirmatn-font-face.css">
 <script>try{var t=localStorage.getItem('cmms_theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="style.css">
+<style>.sug{margin-top:6px;border:1.5px solid var(--line);border-radius:14px;background:var(--card);max-height:220px;overflow:auto}.sug button{display:block;width:100%;text-align:right;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:11px 14px}.sug p{margin:0;padding:10px 14px;color:var(--muted);font-size:13px}</style>
 </head>
 <body class="driver">
 <header>
@@ -25,10 +26,10 @@
       <h3 id="formTitle">خرابی جدید</h3>
       <section class="card"><h4><i>۱</i> تجهیز</h4>
         <select id="equipment_type" class="seg" aria-label="نوع تجهیز"><option value="کشنده">کشنده</option><option value="کفی">کفی</option></select>
-        <div class="f"><label for="equipment_no">شماره کشنده / کفی</label><input id="equipment_no" required maxlength="30" autocomplete="off" placeholder="مثلاً ۲۴"></div>
+        <div class="f"><label for="equipment_no">شماره کشنده / کفی</label><input id="equipment_no" required maxlength="30" autocomplete="off" placeholder="شماره را بنویسید و انتخاب کنید"><div class="sug" id="sugEq" hidden></div></div>
       </section>
       <section class="card"><h4><i>۲</i> خرابی</h4>
-        <div class="f"><label for="title">عنوان خرابی</label><textarea id="title" required maxlength="500" rows="3" placeholder="چه مشکلی پیش آمده؟"></textarea></div>
+        <div class="f"><label for="title">عنوان خرابی</label><textarea id="title" required maxlength="500" rows="2" placeholder="مثلاً بنویسید ادبلو و از لیست انتخاب کنید"></textarea><div class="sug" id="sugTitle" hidden></div></div>
         <div class="f"><label for="location">محل خرابی</label><input id="location" required maxlength="200" placeholder="اسکلس، معدن، جاده، تعمیرگاه..."></div>
         <div class="f"><label>فوریت</label><select id="urgency" class="seg urg" aria-label="فوریت"><option value="" hidden></option><option value="کم">کم</option><option value="متوسط">متوسط</option><option value="زیاد">زیاد</option></select></div>
       </section>
@@ -148,6 +149,7 @@
     v.equipment_no = latin(v.equipment_no);
     v.personnel_code = latin(v.personnel_code);
     if (FIELDS.some(f => !v[f])) return toast('همه فیلدها را پر کنید.', true);
+    if (!fromList(v)) return;
     if (editing && !confirm('فقط همین یک بار می‌توانید ویرایش کنید. ذخیره شود؟')) return;
 
     $('submitBtn').disabled = true;
@@ -196,6 +198,39 @@
       load();
     }
   });
+
+  // لیست کشنده/کفی و عنوان‌های خرابی از سیستم نت
+  let opts = { equipment: [], titles: [] };
+  const norm = s => latin(s).replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c]+/g, '').toLowerCase();
+  const pool = key => key === 'eq' ? opts.equipment.filter(e => e.t === $('equipment_type').value).map(e => e.c) : opts.titles;
+  function suggest(input, box, key) {
+    const show = () => {
+      const list = pool(key), q = norm($(input).value);
+      if (!list.length) return;
+      const hit = list.filter(x => norm(x).includes(q)).sort((a, b) => (norm(b) === q) - (norm(a) === q)).slice(0, 30);
+      $(box).innerHTML = hit.length ? hit.map(x => `<button type="button" data-v="${esc(x)}">${fa(esc(x))}</button>`).join('') : '<p>در لیست نیست؛ به واحد نت اطلاع دهید.</p>';
+      $(box).hidden = hit.length === 1 && hit[0] === $(input).value;
+    };
+    $(input).addEventListener('input', show);
+    $(input).addEventListener('focus', show);
+    $(input).addEventListener('blur', () => setTimeout(() => $(box).hidden = true, 250));
+    $(box).addEventListener('click', e => { const b = e.target.closest('button'); if (b) { $(input).value = b.dataset.v; $(box).hidden = true; } });
+  }
+  suggest('equipment_no', 'sugEq', 'eq');
+  suggest('title', 'sugTitle', 'title');
+  $('equipment_type').nextElementSibling.addEventListener('click', () => { $('equipment_no').value = ''; });
+  // مقدار تایپ‌شده باید یکی از موارد لیست باشد
+  function fromList(v) {
+    for (const [f, key, name] of [['equipment_no', 'eq', 'شماره کشنده / کفی'], ['title', 'title', 'عنوان خرابی']]) {
+      const list = pool(key);
+      if (!list.length) continue;
+      const found = list.find(x => norm(x) === norm(v[f]));
+      if (!found) { toast(name + ' را از لیست انتخاب کنید.', true); return false; }
+      v[f] = found;
+    }
+    return true;
+  }
+  db.rpc('driver_options').then(({ data }) => { if (data) opts = data; });
 
   load();
   setInterval(() => { if (!document.hidden) load(); }, 20000);
